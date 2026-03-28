@@ -1,0 +1,5 @@
+{
+  "name": "Tennis Multi-Agent Predictor",
+  "description": "An autonomous multi-agent system for tennis match analysis and prediction using Gemini AI.",
+  "requestFramePermissions": []
+}

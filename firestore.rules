@@ -1,0 +1,149 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: players
+    // Document ID: playerId
+    // Fields:
+    //   - name: string (required)
+    //   - rank: number (optional)
+    //   - surfaceWinrates: map (optional)
+    //   - recentForm: list (optional)
+    //
+    // Collection: matches
+    // Document ID: matchId
+    // Fields:
+    //   - player1Id: string (optional)
+    //   - player2Id: string (optional)
+    //   - player1Name: string (required)
+    //   - player2Name: string (required)
+    //   - tournament: string (optional)
+    //   - surface: string (required, enum: clay, grass, hard)
+    //   - date: string (required, ISO 8601)
+    //   - status: string (required, enum: upcoming, live, completed)
+    //   - result: string (optional)
+    //   - season: string (optional)
+    //   - liveScore: string (optional)
+    //   - liveProbability: number (optional)
+    //   - liveProbabilityHistory: list (optional)
+    //   - odds: map (optional)
+    //   - oddsHistory: map (optional)
+    //   - moneyFlow: string (optional)
+    //   - p1Stats: map (optional)
+    //   - p2Stats: map (optional)
+    //
+    // Collection: predictions
+    // Document ID: predictionId
+    // Fields:
+    //   - matchId: string (required)
+    //   - predictedWinner: string (required)
+    //   - confidence: number (required, 0-1)
+    //   - reasoning: string (optional)
+    //   - timestamp: string (required, ISO 8601)
+    //   - marketSentiment: string (optional)
+    //   - bettingInsights: string (optional)
+    //   - aiRecommendation: string (optional)
+    //   - h2hAnalysis: string (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "bazachecker@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidPlayer(data) {
+      return hasRequiredFields(['name']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100;
+    }
+
+    function isValidMatch(data) {
+      return hasRequiredFields(['player1Name', 'player2Name', 'date', 'status', 'surface']) &&
+             data.player1Name is string && data.player1Name.size() > 0 &&
+             data.player2Name is string && data.player2Name.size() > 0 &&
+             isValidDateString(data.date) &&
+             data.status in ['upcoming', 'live', 'completed'] &&
+             data.surface in ['clay', 'grass', 'hard'] &&
+             (!('season' in data) || data.season is string) &&
+             (!('liveScore' in data) || data.liveScore is string) &&
+             (!('liveProbability' in data) || data.liveProbability is number) &&
+             (!('liveProbabilityHistory' in data) || data.liveProbabilityHistory is list) &&
+             (!('odds' in data) || data.odds is map) &&
+             (!('oddsHistory' in data) || data.oddsHistory is map) &&
+             (!('moneyFlow' in data) || data.moneyFlow is string) &&
+             (!('p1Stats' in data) || data.p1Stats is map) &&
+             (!('p2Stats' in data) || data.p2Stats is map);
+    }
+
+    function isValidPrediction(data) {
+      return hasRequiredFields(['matchId', 'predictedWinner', 'confidence', 'timestamp']) &&
+             data.matchId is string &&
+             data.predictedWinner is string &&
+             data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+             isValidDateString(data.timestamp) &&
+             (!('marketSentiment' in data) || data.marketSentiment is string) &&
+             (!('bettingInsights' in data) || data.bettingInsights is string) &&
+             (!('aiRecommendation' in data) || data.aiRecommendation is string) &&
+             (!('h2hAnalysis' in data) || data.h2hAnalysis is string);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /players/{playerId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() && isValidPlayer(request.resource.data);
+    }
+
+    match /matches/{matchId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() && isValidMatch(request.resource.data);
+    }
+
+    match /predictions/{predictionId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() && isValidPrediction(request.resource.data);
+    }
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() || request.auth.uid == userId;
+    }
+
+    match /mcp_memory/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /test/connection {
+      allow read: if true;
+    }
+  }
+}
